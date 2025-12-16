@@ -1,6 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { createClient } from "@liveblocks/client";
-import { LiveObject, LiveList } from "@liveblocks/client";
+import React, { useState, useMemo, useEffect, ErrorInfo, ReactNode } from 'react';
+import { LiveObject } from "@liveblocks/client";
 import { LiveblocksProvider, RoomProvider, useStorage, useMutation, useOthers, useStatus } from "@liveblocks/react";
 import { Inputs, Destination, ProductType } from './types';
 import InputSection from './components/InputSection';
@@ -11,7 +10,62 @@ import ExchangeRateChart from './components/ExchangeRateChart';
 import ForeignBuyerPanel from './components/ForeignBuyerPanel';
 import MultiplayerConnect from './components/MultiplayerConnect';
 import { findOptimalQuantity, calculateScenario } from './utils/calculations';
-import { FileText, Check } from 'lucide-react';
+import { FileText, Check, AlertTriangle } from 'lucide-react';
+
+interface ErrorBoundaryProps {
+  children: ReactNode;
+  onReset: () => void;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+// --- ERROR BOUNDARY ---
+class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error("Multiplayer Error:", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4">
+           <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-2xl">
+              <div className="flex items-center gap-3 text-rose-600 mb-4">
+                 <AlertTriangle className="w-8 h-8" />
+                 <h2 className="text-xl font-bold">同步连接发生错误 (Sync Error)</h2>
+              </div>
+              <p className="text-slate-600 mb-4 text-sm">
+                 无法连接到 Liveblocks 服务器。可能是 API Key 无效或网络问题。
+                 <br/><span className="text-xs text-slate-400 font-mono mt-2 block bg-slate-100 p-2 rounded">{this.state.error?.message}</span>
+              </p>
+              <button 
+                onClick={() => {
+                    this.setState({ hasError: false, error: null });
+                    this.props.onReset();
+                }}
+                className="w-full py-3 bg-slate-800 text-white font-bold rounded-lg hover:bg-slate-700 transition"
+              >
+                返回单机模式 (Return to Offline Mode)
+              </button>
+           </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 // --- INITIAL DATA ---
 const INITIAL_INPUTS: Inputs = {
@@ -30,17 +84,10 @@ const INITIAL_INPUTS: Inputs = {
   destination: Destination.LA_NY,
 };
 
-const INITIAL_MANUAL_Q = {
-    steel: -1, // -1 or 0 represents "auto/null" for simpler serialization
-    pv: -1,
-    car: -1
-};
-
 // --- MAIN APP COMPONENT (Handles Hybrid Logic) ---
 const App: React.FC = () => {
   // Connection Config
-  const [lbClient, setLbClient] = useState<any>(null);
-  const [roomId, setRoomId] = useState<string | null>(null);
+  const [connection, setConnection] = useState<{key: string, room: string} | null>(null);
 
   // Local State (Offline Mode)
   const [localInputs, setLocalInputs] = useState<Inputs>(INITIAL_INPUTS);
@@ -51,24 +98,16 @@ const App: React.FC = () => {
   });
 
   const handleConnect = (apiKey: string, room: string) => {
-      try {
-          // Validate before creation
-          if (!apiKey || typeof apiKey !== 'string' || apiKey.trim() === '') {
-              throw new Error("Invalid API Key");
-          }
-          // Create the client once and store it in state
-          const client = createClient({ publicApiKey: apiKey.trim() });
-          setLbClient(client);
-          setRoomId(room.trim());
-      } catch (e) {
-          console.error("Failed to create Liveblocks client:", e);
-          alert("连接失败：无效的 API Key (Invalid Liveblocks API Key)");
+      // Basic validation
+      if (!apiKey || !apiKey.trim()) {
+          alert("API Key cannot be empty");
+          return;
       }
+      setConnection({ key: apiKey.trim(), room: room.trim() });
   };
 
   const handleDisconnect = () => {
-      setLbClient(null);
-      setRoomId(null);
+      setConnection(null);
   };
 
   return (
@@ -80,25 +119,27 @@ const App: React.FC = () => {
         </div>
       </div>
 
-      {lbClient && roomId ? (
-          <LiveblocksProvider client={lbClient}>
-            <RoomProvider 
-              id={roomId} 
-              initialStorage={{
-                  inputs: new LiveObject(localInputs), // Sync current local state on init
-                  manualQuantities: new LiveObject({
-                      steel: localManualQ[ProductType.STEEL] ?? -1,
-                      pv: localManualQ[ProductType.PV] ?? -1,
-                      car: localManualQ[ProductType.CAR] ?? -1
-                  })
-              }}
-            >
-               <SyncedApp 
-                  onDisconnect={handleDisconnect} 
-                  localFallback={{ inputs: localInputs, manualQ: localManualQ }}
-               />
-            </RoomProvider>
-          </LiveblocksProvider>
+      {connection ? (
+          <ErrorBoundary onReset={handleDisconnect}>
+             <LiveblocksProvider publicApiKey={connection.key}>
+                <RoomProvider 
+                  id={connection.room} 
+                  initialStorage={{
+                      inputs: new LiveObject(localInputs),
+                      manualQuantities: new LiveObject({
+                          steel: localManualQ[ProductType.STEEL] ?? -1,
+                          pv: localManualQ[ProductType.PV] ?? -1,
+                          car: localManualQ[ProductType.CAR] ?? -1
+                      })
+                  }}
+                >
+                   <SyncedApp 
+                      onDisconnect={handleDisconnect} 
+                      localFallback={{ inputs: localInputs, manualQ: localManualQ }}
+                   />
+                </RoomProvider>
+             </LiveblocksProvider>
+          </ErrorBoundary>
       ) : (
           <StatelessApp 
              inputs={localInputs} 
@@ -119,17 +160,22 @@ const SyncedApp: React.FC<{ onDisconnect: () => void, localFallback: any }> = ({
     const remoteInputs = useStorage((root) => root.inputs);
     const remoteManualQ = useStorage((root) => root.manualQuantities);
     const others = useOthers();
+    const status = useStatus();
     
+    // Handle Loading State
+    const isLoading = status === "loading";
+
     // Mutation Handlers
     const updateInputsRemote = useMutation(({ storage }, updateFnOrVal) => {
         const root = storage.get("inputs");
-        // React setState pattern support: val or prev => val
+        if (!root) return; // Guard against uninitialized storage
         const next = typeof updateFnOrVal === 'function' ? updateFnOrVal(root.toObject()) : updateFnOrVal;
         root.update(next);
     }, []);
 
     const updateManualQRemote = useMutation(({ storage }, { type, val }: { type: ProductType, val: number | null }) => {
         const root = storage.get("manualQuantities");
+        if (!root) return;
         const key = type === ProductType.STEEL ? 'steel' : type === ProductType.PV ? 'pv' : 'car';
         root.set(key, val === null ? -1 : val);
     }, []);
@@ -148,6 +194,10 @@ const SyncedApp: React.FC<{ onDisconnect: () => void, localFallback: any }> = ({
     const handleManualQChange = (type: ProductType, val: number | null) => {
         updateManualQRemote({ type, val });
     };
+
+    if (isLoading && !remoteInputs) {
+        // Optional: Can show a loader here, but we default to localFallback so it's usable immediately
+    }
 
     return (
         <StatelessApp 
