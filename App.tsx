@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, ErrorInfo, ReactNode } from 'react';
+import React, { useState, useMemo, useEffect, ErrorInfo, ReactNode, Component } from 'react';
 import { LiveObject } from "@liveblocks/client";
 import { LiveblocksProvider, RoomProvider, useStorage, useMutation, useOthers, useStatus } from "@liveblocks/react";
 import { Inputs, Destination, ProductType } from './types';
@@ -13,7 +13,7 @@ import { findOptimalQuantity, calculateScenario } from './utils/calculations';
 import { FileText, Check, AlertTriangle } from 'lucide-react';
 
 interface ErrorBoundaryProps {
-  children: ReactNode;
+  children?: ReactNode;
   onReset: () => void;
 }
 
@@ -23,7 +23,9 @@ interface ErrorBoundaryState {
 }
 
 // --- ERROR BOUNDARY ---
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  public state: ErrorBoundaryState;
+
   constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = { hasError: false, error: null };

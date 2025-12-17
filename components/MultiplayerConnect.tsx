@@ -10,7 +10,7 @@ interface Props {
 
 const MultiplayerConnect: React.FC<Props> = ({ isConnected, onConnect, onDisconnect, userCount }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [apiKey, setApiKey] = useState('');
+  const [apiKey, setApiKey] = useState('pk_dev_8IPnUk9w5igWaS4hVSK9mU3_f_86dhzcTyxzTdRTm5sji8uud5nrrg1bh6AVO7dM');
   const [roomId, setRoomId] = useState('TradeRoom01');
 
   // Load saved config on mount
